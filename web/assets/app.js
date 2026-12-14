@@ -106,6 +106,48 @@ window.App = (function app(window, document) {
   var _rescanBtn;
 
   /**
+   * Dropdown right of the rescan button: how many lines per log are shown.
+   *
+   * @type {HTMLElement}
+   * @private
+   */
+  var _lineCountSelect;
+
+  /**
+   * Lines per log the server starts with (`-n`); used for files whose count
+   * was not changed in this browser.
+   *
+   * @type {number}
+   * @private
+   */
+  var _defaultLineCount = 0;
+
+  /**
+   * Line count currently shown per source file (only changed ones).
+   *
+   * @type {Object}
+   * @private
+   */
+  var _sourceLineCounts = {};
+
+  /**
+   * All tailed files, as last sent by the server.
+   *
+   * @type {Array}
+   * @private
+   */
+  var _files = [];
+
+  /**
+   * Browser line limit from the server (`-l`); raised when more history is
+   * requested than it allows.
+   *
+   * @type {number}
+   * @private
+   */
+  var _configuredLinesLimit = Math.Infinity;
+
+  /**
    * Currently selected source file, or 'all' to show every log.
    *
    * @type {String}
@@ -451,6 +493,94 @@ window.App = (function app(window, document) {
   };
 
   /**
+   * Line count currently shown for a source.
+   *
+   * @param {String} source
+   * @return {number}
+   * @private
+   */
+  var _lineCountOf = function(source) {
+    return _sourceLineCounts[source] || _defaultLineCount;
+  };
+
+  /**
+   * Preselect in the line-count dropdown what is currently shown for the
+   * selected log. With "All logs" and different counts per file there is no
+   * single number, so an empty entry is selected then.
+   *
+   * @private
+   */
+  var _syncLineCountSelect = function() {
+    var targets;
+    var count;
+    var mixed;
+    if (!_lineCountSelect || !_defaultLineCount) {
+      return;
+    }
+    targets = _sourceFilter === 'all' ? _files : [_sourceFilter];
+    count = targets.length > 0 ? _lineCountOf(targets[0]) : _defaultLineCount;
+    mixed = targets.some(function(source) {
+      return _lineCountOf(source) !== count;
+    });
+    _lineCountSelect.value = mixed ? '' : String(count);
+  };
+
+  /**
+   * Fill the line-count dropdown. The server's start value is always offered,
+   * even when it is not one of the presets.
+   *
+   * @param {number} max upper bound accepted by the server
+   * @private
+   */
+  var _buildLineCountSelect = function(max) {
+    var counts = [10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
+    var mixedOption;
+    if (!_lineCountSelect) {
+      return;
+    }
+    if (counts.indexOf(_defaultLineCount) === -1) {
+      counts.push(_defaultLineCount);
+      counts.sort(function(a, b) {
+        return a - b;
+      });
+    }
+    _lineCountSelect.innerHTML = '';
+
+    mixedOption = document.createElement('option');
+    mixedOption.value = '';
+    mixedOption.textContent = '— lines';
+    mixedOption.disabled = true;
+    mixedOption.hidden = true;
+    _lineCountSelect.appendChild(mixedOption);
+
+    counts
+      .filter(function(count) {
+        return count >= 1 && (!max || count <= max);
+      })
+      .forEach(function(count) {
+        var option = document.createElement('option');
+        option.value = String(count);
+        option.textContent = count + ' lines';
+        _lineCountSelect.appendChild(option);
+      });
+    _syncLineCountSelect();
+    _lineCountSelect.style.display = '';
+  };
+
+  /**
+   * Browser line limit: the `-l` value, but never less than the history
+   * that was asked for, so freshly loaded lines are not cut off right away.
+   *
+   * @private
+   */
+  var _updateLinesLimit = function() {
+    var requested = _files.reduce(function(sum, source) {
+      return sum + _lineCountOf(source);
+    }, 0);
+    _linesLimit = requested > _configuredLinesLimit ? requested : _configuredLinesLimit;
+  };
+
+  /**
    * Build the log-selection dropdown from the list of tailed files. It sits
    * right after the "tail -f" label in the topbar and shows the absolute
    * path of every file, so brand + dropdown read as "tail -f /log/messages".
@@ -520,6 +650,10 @@ window.App = (function app(window, document) {
     if (_rescanBtn) {
       _rescanBtn.style.display = '';
     }
+
+    _files = files.slice();
+    _updateLinesLimit();
+    _syncLineCountSelect();
   };
 
   /**
@@ -614,6 +748,42 @@ window.App = (function app(window, document) {
     return container;
   };
 
+  /**
+   * Build the element for one log line (escaped, ansi colors, highlights,
+   * click-to-select). Zebra parity is left to the caller.
+   *
+   * @param {String} line raw log line
+   * @param {String} source file the line came from, or null
+   * @return {HTMLElement}
+   * @private
+   */
+  var _createLine = function(line, source) {
+    var div = document.createElement('div');
+    var p = document.createElement('p');
+    var data;
+    p.className = 'inner-line';
+
+    // convert ansi color codes to html && escape HTML tags
+    data = ansi_up.escape_for_html(line); // eslint-disable-line
+    data = ansi_up.ansi_to_html(data); // eslint-disable-line
+    p.innerHTML = _highlightWord(data);
+    _applySearchHighlight(p);
+
+    div.className = 'line';
+    if (source !== null && source !== undefined) {
+      div.setAttribute('data-source', source);
+    }
+    div = _highlightLine(data, div);
+    div.addEventListener('click', function click() {
+      // toggle instead of replacing className so zebra stripes survive
+      this.classList.toggle('line-selected');
+    });
+
+    div.appendChild(p);
+    _filterElement(div);
+    return div;
+  };
+
   return {
     /**
      * Init socket.io communication and log container
@@ -632,6 +802,7 @@ window.App = (function app(window, document) {
       _logSelect = opts.logSelect;
       _brandFiles = opts.brandFiles;
       _rescanBtn = opts.rescanBtn;
+      _lineCountSelect = opts.lineCountSelect;
       _themeLink = opts.themeLink;
       _zebraBtn = opts.zebraBtn;
       _pauseBtn = opts.pauseBtn;
@@ -659,6 +830,7 @@ window.App = (function app(window, document) {
           _sourceFilter = this.value;
           _setSourceParam(_sourceFilter, window.location.toString());
           _filterLogs();
+          _syncLineCountSelect();
         });
       }
 
@@ -666,6 +838,19 @@ window.App = (function app(window, document) {
       if (_rescanBtn) {
         _rescanBtn.addEventListener('click', function() {
           _socket.emit('rescan');
+        });
+      }
+
+      // Line count dropdown bind: reload the last N lines of the shown log
+      // (or of every log with "All logs") from the server
+      if (_lineCountSelect) {
+        _lineCountSelect.addEventListener('change', function() {
+          var count = parseInt(this.value, 10);
+          var targets = _sourceFilter === 'all' ? _files : [_sourceFilter];
+          if (Number.isNaN(count) || targets.length === 0) {
+            return;
+          }
+          _socket.emit('history', { lines: count, sources: targets });
         });
       }
 
@@ -740,7 +925,15 @@ window.App = (function app(window, document) {
       _socket = opts.socket;
       _socket
         .on('options:lines', function(limit) {
-          _linesLimit = limit;
+          _configuredLinesLimit = limit;
+          _updateLinesLimit();
+        })
+        .on('options:line-count', function(count, max) {
+          _defaultLineCount = count;
+          _buildLineCountSelect(max);
+        })
+        .on('history', function(data) {
+          self.replaceHistory(data);
         })
         .on('options:hide-topbar', function() {
           _topbar.className += ' hide';
@@ -778,29 +971,9 @@ window.App = (function app(window, document) {
     log: function log(data, replace = false, source = null) {
       var wasScrolledBottom = window.innerHeight + Math.ceil(window.pageYOffset + 1)
         >= document.body.offsetHeight;
-      var div = document.createElement('div');
-      var p = document.createElement('p');
+      var div = _createLine(data, source);
       var replaced;
-      p.className = 'inner-line';
 
-      // convert ansi color codes to html && escape HTML tags
-      data = ansi_up.escape_for_html(data); // eslint-disable-line
-      data = ansi_up.ansi_to_html(data); // eslint-disable-line
-      p.innerHTML = _highlightWord(data);
-      _applySearchHighlight(p);
-
-      div.className = 'line';
-      if (source !== null) {
-        div.setAttribute('data-source', source);
-      }
-      div = _highlightLine(data, div);
-      div.addEventListener('click', function click() {
-        // toggle instead of replacing className so zebra stripes survive
-        this.classList.toggle('line-selected');
-      });
-
-      div.appendChild(p);
-      _filterElement(div);
       if (replace) {
         // keep the stripe of the line being replaced (parity is unchanged)
         replaced = _logContainer.lastChild;
@@ -827,6 +1000,57 @@ window.App = (function app(window, document) {
       }
 
       _updateFaviconCounter();
+    },
+
+    /**
+     * Replace the shown lines of some sources with freshly read history,
+     * answer to a change of the line-count dropdown.
+     *
+     * @param {Object} data { sources: [String], count: number, lines: [{ line, source }] }
+     */
+    replaceHistory: function replaceHistory(data) {
+      var fragment = document.createDocumentFragment();
+      var coversAll;
+      var children;
+      var i;
+
+      if (!data || !Array.isArray(data.sources) || !Array.isArray(data.lines)) {
+        return;
+      }
+
+      data.sources.forEach(function(source) {
+        _sourceLineCounts[source] = data.count;
+      });
+
+      coversAll = _files.length > 0 && _files.every(function(source) {
+        return data.sources.indexOf(source) !== -1;
+      });
+      if (coversAll) {
+        // also drops source-less lines like "==> SKIPPED <=="
+        _logContainer.innerHTML = '';
+      } else {
+        children = Array.prototype.slice.call(_logContainer.children);
+        for (i = 0; i < children.length; i += 1) {
+          if (data.sources.indexOf(children[i].getAttribute('data-source')) !== -1) {
+            _logContainer.removeChild(children[i]);
+          }
+        }
+      }
+
+      // build everything off-DOM first: thousands of lines stay fast
+      data.lines.forEach(function(item) {
+        fragment.appendChild(_createLine(item.line, item.source));
+      });
+      _logContainer.appendChild(fragment);
+
+      _updateLinesLimit();
+      while (_logContainer.children.length > _linesLimit) {
+        _logContainer.removeChild(_logContainer.children[0]);
+      }
+
+      // re-stripes the visible lines and scrolls to the bottom
+      _filterLogs();
+      _syncLineCountSelect();
     },
   };
 }(window, document));

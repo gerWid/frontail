@@ -57,4 +57,22 @@ describe('tail', () => {
       }, SPAWN_DELAY);
     });
   });
+
+  it('reads the last lines of a file once', (done) => {
+    temp.open(TEMP_FILE_PROFIX, (err, info) => {
+      writeLines(info.fd, 20);
+
+      tail.readLast(info.path, 3).then((lines) => {
+        lines.should.be.eql(['line17', 'line18', 'line19']);
+        done();
+      });
+    });
+  });
+
+  it('reads nothing from a missing file', (done) => {
+    tail.readLast('/nonexistent/frontail-test.log', 3).then((lines) => {
+      lines.should.be.eql([]);
+      done();
+    });
+  });
 });

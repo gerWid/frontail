@@ -75,6 +75,13 @@ body {
   flex: 0 0 auto;
 }
 
+/* Line-count dropdown right of the rescan button: lines shown per log */
+.line-count-select {
+  margin: 8px 0 8px 4px;
+  flex: 0 0 auto;
+  width: auto;
+}
+
 /* Shared style for the small topbar tool buttons (A-, A+, zebra, theme, pause) */
 .btn-tool {
   margin: 8px 0 8px 4px;

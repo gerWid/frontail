@@ -18,6 +18,7 @@ describe('browser application', () => {
       logSelect: window.document.querySelector('#logSelect'),
       brandFiles: window.document.querySelector('#brandFiles'),
       rescanBtn: window.document.querySelector('#rescanBtn'),
+      lineCountSelect: window.document.querySelector('#lineCountSelect'),
       themeLink: window.document.querySelector('.theme-css'),
       themeBtn: window.document.querySelector('#themeBtn'),
       zebraBtn: window.document.querySelector('#zebraBtn'),
@@ -64,6 +65,7 @@ describe('browser application', () => {
       '<span id="brandFiles">/log/only.log</span>' +
       '<select id="logSelect" style="display: none;"></select>' +
       '<button type="button" id="rescanBtn" style="display: none;"></button>' +
+      '<select id="lineCountSelect" style="display: none;"></select>' +
       '<input type="test" id="filter"/></body>';
     const ansiup = fs.readFileSync('./web/assets/ansi_up.js', 'utf-8');
     const src = fs.readFileSync('./web/assets/app.js', 'utf-8');
@@ -462,5 +464,124 @@ describe('browser application', () => {
     btn.className.should.not.containEql('play');
     log.childNodes.length.should.be.equal(2);
     log.lastChild.textContent.should.be.equal('line2');
+  });
+
+  function changeLineCount(value) {
+    const select = window.document.querySelector('#lineCountSelect');
+    select.value = value;
+    const event = window.document.createEvent('Event');
+    event.initEvent('change', true, true);
+    select.dispatchEvent(event);
+  }
+
+  it('should show the line count dropdown with the current count preselected', () => {
+    const select = window.document.querySelector('#lineCountSelect');
+    select.style.display.should.be.equal('none');
+
+    io.emit('options:line-count', 10, 10000);
+    io.emit('options:files', ['a.log', 'b.log'], 'a.log');
+
+    select.style.display.should.be.equal('');
+    select.value.should.be.equal('10');
+  });
+
+  it('should offer a start value that is not one of the presets', () => {
+    const select = window.document.querySelector('#lineCountSelect');
+    io.emit('options:line-count', 42, 10000);
+    io.emit('options:files', ['a.log'], 'a.log');
+
+    select.value.should.be.equal('42');
+  });
+
+  it('should request history for the selected log only', () => {
+    const requests = [];
+    io.on('history', (req) => {
+      if (Array.isArray(req.lines)) {
+        return; // the server's answer, not the request
+      }
+      requests.push(req);
+    });
+    io.emit('options:line-count', 10, 10000);
+    io.emit('options:files', ['a.log', 'b.log'], 'a.log');
+
+    changeLineCount('500');
+
+    JSON.parse(JSON.stringify(requests)).should.be.eql([
+      { lines: 500, sources: ['a.log'] },
+    ]);
+  });
+
+  it('should request history for every log with "All logs"', () => {
+    const logSelect = window.document.querySelector('#logSelect');
+    const requests = [];
+    io.on('history', (req) => {
+      if (!Array.isArray(req.lines)) {
+        requests.push(req);
+      }
+    });
+    io.emit('options:line-count', 10, 10000);
+    io.emit('options:files', ['a.log', 'b.log'], 'a.log');
+    logSelect.value = 'all';
+    const event = window.document.createEvent('Event');
+    event.initEvent('change', true, true);
+    logSelect.dispatchEvent(event);
+
+    changeLineCount('100');
+
+    JSON.parse(JSON.stringify(requests)).should.be.eql([
+      { lines: 100, sources: ['a.log', 'b.log'] },
+    ]);
+  });
+
+  it('should replace the lines of the reloaded log with the history', () => {
+    io.emit('options:lines', 3);
+    io.emit('options:line-count', 10, 10000);
+    io.emit('options:files', ['a.log', 'b.log'], 'a.log');
+    io.emit('line', { line: 'line-a1', source: 'a.log' });
+    io.emit('line', { line: 'line-b1', source: 'b.log' });
+
+    io.emit('history', {
+      sources: ['a.log'],
+      count: 25,
+      lines: ['line-a1', 'line-a2', 'line-a3', 'line-a4', 'line-a5'].map(
+        (line) => ({ line, source: 'a.log' })
+      ),
+    });
+
+    const log = window.document.querySelector('.log');
+    const texts = Array.prototype.map.call(log.childNodes, (n) => n.textContent);
+    // b.log stays, a.log's old line is replaced; the -l limit of 3 is
+    // raised so the requested history is not cut off
+    texts.should.be.eql([
+      'line-b1',
+      'line-a1',
+      'line-a2',
+      'line-a3',
+      'line-a4',
+      'line-a5',
+    ]);
+    window.document
+      .querySelector('#lineCountSelect')
+      .value.should.be.equal('25');
+  });
+
+  it('should keep the count per log when switching logs', () => {
+    const logSelect = window.document.querySelector('#logSelect');
+    const select = window.document.querySelector('#lineCountSelect');
+    io.emit('options:line-count', 10, 10000);
+    io.emit('options:files', ['a.log', 'b.log'], 'a.log');
+    io.emit('history', { sources: ['a.log'], count: 100, lines: [] });
+    select.value.should.be.equal('100');
+
+    logSelect.value = 'b.log';
+    const event = window.document.createEvent('Event');
+    event.initEvent('change', true, true);
+    logSelect.dispatchEvent(event);
+    select.value.should.be.equal('10');
+
+    // "All logs" with different counts has no single value
+    logSelect.value = 'all';
+    logSelect.dispatchEvent(event);
+    select.value.should.be.equal('');
   });
 });

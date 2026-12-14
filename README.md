@@ -142,6 +142,15 @@ preselected:
 2. otherwise `messages` in the log dir,
 3. otherwise the first file found.
 
+#### Changing the number of lines on the fly
+
+Right of the refresh button, a dropdown shows how many lines per log are
+currently shown — preselected with the `-n/--number` start value. Pick another
+count (10 – 10000) and the last N lines of the selected log (or of every log
+with **All logs**) are re-read and shown, no restart needed. This only affects
+your browser; each file keeps its own count while you switch between logs. The
+`-l/--lines` browser limit is raised automatically if you ask for more.
+
 ### UI controls
 
 The topbar offers, next to the pause button:

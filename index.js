@@ -228,10 +228,60 @@ if (program.daemonize) {
   };
 
   /**
+   * Upper bound for the "lines" dropdown in the UI, per log file.
+   */
+  const MAX_HISTORY_LINES = 10000;
+
+  /**
    * When connected send starting data
    */
   filesSocket.on('connection', (socket) => {
     socket.emit('options:lines', program.lines);
+
+    // stdin can't be re-read, so the line count is only adjustable for files
+    if (!isStdin) {
+      socket.emit('options:line-count', program.number, MAX_HISTORY_LINES);
+    }
+
+    /**
+     * The "lines" dropdown next to the rescan button: re-read the last N
+     * lines of the requested files for this browser only. Only files that are
+     * actually tailed are accepted, so no other file can be read this way.
+     */
+    let historyBusy = false;
+    socket.on('history', (request) => {
+      const count = Number(request && request.lines);
+      if (
+        isStdin ||
+        historyBusy ||
+        !Number.isInteger(count) ||
+        count < 1 ||
+        count > MAX_HISTORY_LINES ||
+        !Array.isArray(request.sources)
+      ) {
+        return;
+      }
+      const wanted = request.sources.filter(
+        (source, i, list) =>
+          sources.indexOf(source) !== -1 && list.indexOf(source) === i
+      );
+      if (wanted.length === 0) {
+        return;
+      }
+      historyBusy = true;
+      Promise.all(wanted.map((source) => tail.readLast(source, count))).then(
+        (results) => {
+          historyBusy = false;
+          const lines = [];
+          results.forEach((sourceLines, i) => {
+            sourceLines.forEach((line) => {
+              lines.push({ line, source: wanted[i] });
+            });
+          });
+          socket.emit('history', { sources: wanted, count, lines });
+        }
+      );
+    });
 
     if (program.uiHideTopbar) {
       socket.emit('options:hide-topbar');

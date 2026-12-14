@@ -116,7 +116,8 @@ body {
   box-shadow: 0 0 0 1px var(--md-primary);
 }
 
-.log-select option {
+.log-select option,
+.line-count-select option {
   color: var(--md-on-surface-high);
   background-color: var(--md-surface-1dp);
 }
