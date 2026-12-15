@@ -48,7 +48,8 @@
   "pkg": {
     "assets": [
       "preset/*.json",
-      "web/**/*"
+      "web/**/*",
+      "node_modules/socket.io/client-dist/*"
     ],
     "targets": [
       "node24-alpine-x64",
