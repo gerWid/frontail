@@ -1,11 +1,24 @@
 'use strict';
 
 const fs = require('fs');
-const temp = require('temp');
+const os = require('os');
+const path = require('path');
 const tail = require('../lib/tail');
 
-const TEMP_FILE_PROFIX = '';
 const SPAWN_DELAY = 10;
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'frontail-test-'));
+let tempCounter = 0;
+
+/**
+ * Create an empty temp file and hand its path and write descriptor to `cb`.
+ */
+function openTemp(cb) {
+  tempCounter += 1;
+  const file = path.join(tempDir, `log${tempCounter}`);
+  const fd = fs.openSync(file, 'w');
+  setImmediate(cb, null, { path: file, fd });
+}
 
 function writeLines(fd, count) {
   for (let i = 0; i < count; i += 1) {
@@ -19,10 +32,12 @@ function writeLines(fd, count) {
 }
 
 describe('tail', () => {
-  temp.track();
+  after(() => {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
 
   it('calls event line if new line appear in file', (done) => {
-    temp.open(TEMP_FILE_PROFIX, (err, info) => {
+    openTemp((err, info) => {
       tail(info.path).on('line', (line) => {
         line.should.equal('line0');
         done();
@@ -33,7 +48,7 @@ describe('tail', () => {
   });
 
   it('buffers lines on start', (done) => {
-    temp.open(TEMP_FILE_PROFIX, (err, info) => {
+    openTemp((err, info) => {
       writeLines(info.fd, 20);
 
       const tailer = tail(info.path, {
@@ -47,7 +62,7 @@ describe('tail', () => {
   });
 
   it('buffers no lines on start by default', (done) => {
-    temp.open(TEMP_FILE_PROFIX, (err, info) => {
+    openTemp((err, info) => {
       writeLines(info.fd, 3);
 
       const tailer = tail(info.path);
@@ -59,7 +74,7 @@ describe('tail', () => {
   });
 
   it('reads the last lines of a file once', (done) => {
-    temp.open(TEMP_FILE_PROFIX, (err, info) => {
+    openTemp((err, info) => {
       writeLines(info.fd, 20);
 
       tail.readLast(info.path, 3).then((lines) => {

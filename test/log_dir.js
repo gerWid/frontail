@@ -2,15 +2,24 @@
 
 const fs = require('fs');
 const path = require('path');
-const temp = require('temp');
+const os = require('os');
 const logDir = require('../lib/log_dir');
 
 describe('logDir', () => {
-  temp.track();
+  const tempDirs = [];
+  const mkTempDir = (prefix) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `${prefix}-`));
+    tempDirs.push(dir);
+    return dir;
+  };
+
+  after(() => {
+    tempDirs.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true }));
+  });
 
   describe('discover', () => {
     it('finds regular files and skips rotated, compressed and binary logs', () => {
-      const dir = temp.mkdirSync('frontail-logdir');
+      const dir = mkTempDir('frontail-logdir');
       [
         'foo.log',
         'messages',
@@ -32,7 +41,7 @@ describe('logDir', () => {
     });
 
     it('follows symlinks to regular files and skips broken ones', () => {
-      const dir = temp.mkdirSync('frontail-logdir-links');
+      const dir = mkTempDir('frontail-logdir-links');
       fs.mkdirSync(path.join(dir, 'targets'));
       fs.writeFileSync(path.join(dir, 'targets', 'unifi.orig'), 'x');
       fs.symlinkSync(

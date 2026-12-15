@@ -1,10 +1,20 @@
 'use strict';
 
 const fs = require('fs');
-// jsdom is pinned to v11 for its legacy old-api used by these browser tests
-// eslint-disable-next-line import/extensions
-const jsdom = require('jsdom/lib/old-api.js');
+const { JSDOM } = require('jsdom');
 const events = require('events');
+
+/**
+ * Build a browser window with the frontend scripts loaded, like the page does.
+ */
+function createWindow(html, url) {
+  const dom = new JSDOM(html, { url, runScripts: 'outside-only' });
+  // jsdom does no layout; the app scrolls to the newest line
+  dom.window.scrollTo = () => {};
+  dom.window.eval(fs.readFileSync('./web/assets/ansi_up.js', 'utf-8'));
+  dom.window.eval(fs.readFileSync('./web/assets/app.js', 'utf-8'));
+  return dom.window;
+}
 
 describe('browser application', () => {
   let io;
@@ -67,20 +77,9 @@ describe('browser application', () => {
       '<button type="button" id="rescanBtn" style="display: none;"></button>' +
       '<select id="lineCountSelect" style="display: none;"></select>' +
       '<input type="test" id="filter"/></body>';
-    const ansiup = fs.readFileSync('./web/assets/ansi_up.js', 'utf-8');
-    const src = fs.readFileSync('./web/assets/app.js', 'utf-8');
-
-    jsdom.env({
-      html,
-      url: 'http://localhost?filter=line.*',
-      src: [ansiup, src],
-      onload: (domWindow) => {
-        window = domWindow;
-
-        initApp();
-        done();
-      },
-    });
+    window = createWindow(html, 'http://localhost?filter=line.*');
+    initApp();
+    done();
   });
 
   it('should show lines from socket.io', () => {
@@ -292,30 +291,20 @@ describe('browser application', () => {
       '<div class="log"></div><button type="button" id="pauseBtn"></button>' +
       '<select id="logSelect" style="display: none;"></select>' +
       '<input type="test" id="filter"/></body>';
-    const ansiup = fs.readFileSync('./web/assets/ansi_up.js', 'utf-8');
-    const src = fs.readFileSync('./web/assets/app.js', 'utf-8');
+    window = createWindow(html, 'http://localhost?source=b.log');
+    initApp();
 
-    jsdom.env({
-      html,
-      url: 'http://localhost?source=b.log',
-      src: [ansiup, src],
-      onload: (domWindow) => {
-        window = domWindow;
-        initApp();
+    io.emit('options:files', ['a.log', 'b.log'], 'a.log');
+    io.emit('line', { line: 'line-a', source: 'a.log' });
+    io.emit('line', { line: 'line-b', source: 'b.log' });
 
-        io.emit('options:files', ['a.log', 'b.log'], 'a.log');
-        io.emit('line', { line: 'line-a', source: 'a.log' });
-        io.emit('line', { line: 'line-b', source: 'b.log' });
+    const logSelect = window.document.querySelector('#logSelect');
+    logSelect.value.should.be.equal('b.log');
 
-        const logSelect = window.document.querySelector('#logSelect');
-        logSelect.value.should.be.equal('b.log');
-
-        const log = window.document.querySelector('.log');
-        log.childNodes[0].style.display.should.be.equal('none');
-        log.childNodes[1].style.display.should.be.equal('');
-        done();
-      },
-    });
+    const log = window.document.querySelector('.log');
+    log.childNodes[0].style.display.should.be.equal('none');
+    log.childNodes[1].style.display.should.be.equal('');
+    done();
   });
 
   it('should preselect the default source in the dropdown', () => {

@@ -10,33 +10,32 @@
   "license": "MIT",
   "bin": "./bin/frontail",
   "dependencies": {
-    "CBuffer": "^0.1.4",
+    "CBuffer": "^2.2.0",
     "basic-auth-connect": "^1.1.0",
     "byline": "^5.0.0",
-    "command-exists": "^1.2.9",
-    "commander": "^3.0.1",
+    "command-exists": "^1.2.10",
+    "commander": "^15.1.0",
     "connect": "^3.7.0",
-    "cookie": "^1.0.2",
+    "cookie": "^2.0.2",
     "cookie-parser": "^1.4.7",
     "daemon-fix41": "^1.1.2",
     "express-session": "^1.18.1",
     "fs-tail-stream": "^1.1.0",
     "serve-static": "^2.2.0",
-    "socket.io": "^4.8.1",
-    "untildify": "^3.0.2"
+    "socket.io": "^4.8.4",
+    "untildify": "^6.0.0"
   },
   "devDependencies": {
-    "@yao-pkg/pkg": "^6.9.0",
-    "eslint": "^8.57.1",
-    "eslint-config-airbnb-base": "^15.0.0",
-    "eslint-config-prettier": "^9.1.0",
-    "eslint-plugin-import": "^2.31.0",
-    "jsdom": "~11.12.0",
-    "mocha": "^10.8.2",
+    "@eslint/js": "^10.0.1",
+    "@yao-pkg/pkg": "^6.26.3",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
+    "jsdom": "^31.3.0",
+    "mocha": "^12.0.3",
     "should": "^13.2.3",
-    "sinon": "^17.0.1",
-    "supertest": "^7.1.4",
-    "temp": "^0.9.4"
+    "sinon": "^22.1.0",
+    "supertest": "^7.3.2"
   },
   "scripts": {
     "lint": "eslint .",
@@ -44,7 +43,7 @@
     "pkg": "pkg --out-path=dist ."
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.12"
   },
   "pkg": {
     "assets": [
@@ -52,28 +51,10 @@
       "web/**/*"
     ],
     "targets": [
-      "node20-alpine-x64",
-      "node20-linux-x64",
-      "node20-macos-x64",
-      "node20-win-x64"
-    ]
-  },
-  "eslintConfig": {
-    "extends": [
-      "airbnb-base",
-      "prettier"
-    ],
-    "rules": {
-      "no-console": "off",
-      "strict": "off",
-      "implicit-arrow-linebreak": "off"
-    },
-    "env": {
-      "node": true
-    },
-    "ignorePatterns": [
-      "web/assets/tinycon.min.js",
-      "web/assets/ansi_up.js"
+      "node24-alpine-x64",
+      "node24-linux-x64",
+      "node24-macos-x64",
+      "node24-win-x64"
     ]
   },
   "prettier": {

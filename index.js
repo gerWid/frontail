@@ -1,13 +1,13 @@
 'use strict';
 
-const cookie = require('cookie');
+const { parseCookie } = require('cookie');
 const cookieParser = require('cookie-parser');
 const crypto = require('crypto');
 const os = require('os');
 const path = require('path');
 const { Server } = require('socket.io');
 const fs = require('fs');
-const untildify = require('untildify');
+const untildify = require('untildify').default;
 const pkg = require('./package.json');
 const tail = require('./lib/tail');
 const connectBuilder = require('./lib/connect_builder');
@@ -20,7 +20,8 @@ const logDirScanner = require('./lib/log_dir');
  * Parse args
  */
 program.parse(process.argv);
-if (program.args.length === 0 && !program.logDir) {
+const options = program.opts();
+if (program.args.length === 0 && !options.logDir) {
   console.error('Arguments needed, use --help');
   process.exit();
 }
@@ -28,14 +29,14 @@ if (program.args.length === 0 && !program.logDir) {
 /**
  * Validate params
  */
-const doAuthorization = !!(program.user && program.password);
-const doSecure = !!(program.key && program.certificate);
+const doAuthorization = !!(options.user && options.password);
+const doSecure = !!(options.key && options.certificate);
 const sessionSecret = crypto.randomBytes(32).toString('hex');
-const files = program.args.join(' ') || `${program.logDir}/*`;
+const files = program.args.join(' ') || `${options.logDir}/*`;
 const filesNamespace = crypto.createHash('md5').update(files).digest('hex');
-const urlPath = program.urlPath.replace(/\/$/, ''); // remove trailing slash
+const urlPath = options.urlPath.replace(/\/$/, ''); // remove trailing slash
 
-if (program.daemonize) {
+if (options.daemonize) {
   daemonize(__filename, program, {
     doAuthorization,
     doSecure,
@@ -47,7 +48,7 @@ if (program.daemonize) {
   const appBuilder = connectBuilder(urlPath);
   if (doAuthorization) {
     appBuilder.session(sessionSecret);
-    appBuilder.authorize(program.user, program.password);
+    appBuilder.authorize(options.user, options.password);
   }
   appBuilder
     .static(path.join(__dirname, 'web', 'assets'))
@@ -55,18 +56,18 @@ if (program.daemonize) {
       path.join(__dirname, 'web', 'index.html'),
       files,
       filesNamespace,
-      program.theme,
+      options.theme,
       pkg.version
     );
 
   const builder = serverBuilder();
   if (doSecure) {
-    builder.secure(program.key, program.certificate);
+    builder.secure(options.key, options.certificate);
   }
   const server = builder
     .use(appBuilder.build())
-    .port(program.port)
-    .host(program.host)
+    .port(options.port)
+    .host(options.host)
     .build();
 
   /**
@@ -79,7 +80,7 @@ if (program.daemonize) {
     io.use((socket, next) => {
       const handshakeData = socket.request;
       if (handshakeData.headers.cookie) {
-        const cookies = cookie.parse(handshakeData.headers.cookie);
+        const cookies = parseCookie(handshakeData.headers.cookie);
         const sessionIdEncoded = cookies['connect.sid'];
         if (!sessionIdEncoded) {
           return next(new Error('Session cookie not provided'), false);
@@ -102,13 +103,13 @@ if (program.daemonize) {
    * Setup UI highlights
    */
   let highlightConfig;
-  if (program.uiHighlight) {
+  if (options.uiHighlight) {
     let presetPath;
 
-    if (!program.uiHighlightPreset) {
+    if (!options.uiHighlightPreset) {
       presetPath = path.join(__dirname, 'preset', 'default.json');
     } else {
-      presetPath = path.resolve(untildify(program.uiHighlightPreset));
+      presetPath = path.resolve(untildify(options.uiHighlightPreset));
     }
 
     if (fs.existsSync(presetPath)) {
@@ -124,8 +125,8 @@ if (program.daemonize) {
    * stdin ('-') is a single source named 'stdin' and ignores --log-dir.
    */
   const isStdin = program.args[0] === '-';
-  const logDir = program.logDir
-    ? path.resolve(untildify(program.logDir))
+  const logDir = options.logDir
+    ? path.resolve(untildify(options.logDir))
     : null;
 
   let discovered = [];
@@ -181,11 +182,11 @@ if (program.daemonize) {
   const startTailer = (source) => {
     const target = isStdin ? ['-'] : [source];
     const tailer = tail(target, {
-      buffer: program.number,
+      buffer: options.number,
     });
     tailer.on('line', (line) => {
       filesSocket.emit('line', { line, source });
-      if (program.stdout) {
+      if (options.stdout) {
         // echo to stdout (e.g. for docker logs); prefix with the source
         // when tailing multiple files
         console.log(sources.length > 1 ? `${source}: ${line}` : line);
@@ -236,11 +237,11 @@ if (program.daemonize) {
    * When connected send starting data
    */
   filesSocket.on('connection', (socket) => {
-    socket.emit('options:lines', program.lines);
+    socket.emit('options:lines', options.lines);
 
     // stdin can't be re-read, so the line count is only adjustable for files
     if (!isStdin) {
-      socket.emit('options:line-count', program.number, MAX_HISTORY_LINES);
+      socket.emit('options:line-count', options.number, MAX_HISTORY_LINES);
     }
 
     /**
@@ -283,15 +284,15 @@ if (program.daemonize) {
       );
     });
 
-    if (program.uiHideTopbar) {
+    if (options.uiHideTopbar) {
       socket.emit('options:hide-topbar');
     }
 
-    if (!program.uiIndent) {
+    if (!options.uiIndent) {
       socket.emit('options:no-indent');
     }
 
-    if (program.uiHighlight) {
+    if (options.uiHighlight) {
       socket.emit('options:highlightConfig', highlightConfig);
     }
 
@@ -326,12 +327,12 @@ if (program.daemonize) {
   server.on('error', (err) => {
     if (err.code === 'EADDRINUSE') {
       logStartup(
-        `ERROR: ${program.host}:${program.port} is already in use — ` +
+        `ERROR: ${options.host}:${options.port} is already in use — ` +
           'choose another port (-p) or stop the other process'
       );
     } else if (err.code === 'EACCES') {
       logStartup(
-        `ERROR: no permission to bind ${program.host}:${program.port} ` +
+        `ERROR: no permission to bind ${options.host}:${options.port} ` +
           '(ports below 1024 need elevated privileges)'
       );
     } else {
@@ -361,11 +362,11 @@ if (program.daemonize) {
       });
     }
     logStartup(
-      `config: theme=${program.theme} | auth=${
+      `config: theme=${options.theme} | auth=${
         doAuthorization ? 'on' : 'off'
       } | https=${doSecure ? 'on' : 'off'} | stdout-echo=${
-        program.stdout ? 'on' : 'off'
-      } | buffer=${program.number} lines`
+        options.stdout ? 'on' : 'off'
+      } | buffer=${options.number} lines`
     );
 
     if (logDir) {
